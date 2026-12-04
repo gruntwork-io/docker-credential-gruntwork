@@ -1,0 +1,36 @@
+[graph]
+all-features = true
+targets = [
+  "aarch64-apple-darwin",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-unknown-linux-musl",
+  "x86_64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+]
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.93
+private = { ignore = true }
+unused-allowed-license = "allow"
+exceptions = [
+  # Mozilla's root certificates; ureq's rustls feature requires it.
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[bans]
+# Skip a duplicate, with a reason, only when two dependencies force it and no version bump helps.
+multiple-versions = "deny"
+wildcards = "deny"
+skip = [
+  { crate = "getrandom@0.2", reason = "tempfile requires getrandom 0.4; ring 0.17.14, the latest, is on 0.2" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

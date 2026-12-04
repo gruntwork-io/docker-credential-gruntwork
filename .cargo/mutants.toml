@@ -1,0 +1,11 @@
+test_tool = "nextest"
+exclude_globs = [
+  # Compiled only on Windows, so the Linux mutants job cannot test it.
+  "crates/docker-credential-gruntwork/src/cache/windows.rs",
+]
+exclude_re = [
+  # /proc/self/uid_map exists on every Linux test host, so its NotFound arm never runs.
+  "read_uid_map",
+  # The elapsed time between polls never equals the wait exactly.
+  "replace < with <= in Cache::lock",
+]

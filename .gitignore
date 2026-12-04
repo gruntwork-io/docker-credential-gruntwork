@@ -1,0 +1,5 @@
+/target
+/mutants.out*
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

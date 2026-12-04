@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Every static check; writes nothing"
+set -euo pipefail
+# Any cargo warning fails lint. Unlike -D warnings, this keeps the build cache. Set here, not in
+# mise.toml, so a half-written change still builds.
+export CARGO_BUILD_WARNINGS=deny
+
+# Cheapest checks first.
+cargo fmt --all --check
+tombi format --check
+tombi lint
+shfmt --diff mise-tasks
+shellcheck --enable=all mise-tasks/*
+typos
+cargo clippy --workspace --all-targets --all-features --locked
+# Each feature combination builds without dev-dependencies turning features on. No --locked:
+# --no-dev-deps rewrites Cargo.lock while it runs, then restores it.
+cargo hack check --workspace --feature-powerset --depth 2 --no-dev-deps
+cargo doc --workspace --no-deps --all-features --locked
+# cargo deny reads every target's crates offline; the build fetched only the host's.
+cargo fetch --locked
+cargo deny --offline --locked check bans licenses sources
+cargo shear

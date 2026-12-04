@@ -1,0 +1,150 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, such as v1.2.3 or v1.2.3-rc.1
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  MISE_AUTO_INSTALL: false # Only the tools in each job's install_args.
+
+defaults:
+  run:
+    shell: bash # Adds pipefail.
+
+jobs:
+  draft:
+    name: Create the draft release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # Creates the draft release.
+    steps:
+      - run: |
+          if [[ ${GITHUB_REF} != refs/heads/main ]]; then
+            echo "::error::Releases come only from main"
+            exit 1
+          fi
+          if [[ ! ${VERSION} =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::${VERSION} is not a semver tag such as v1.2.3"
+            exit 1
+          fi
+          if release=$(gh release view "${VERSION}" --repo "${REPO}" \
+            --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"'); then
+            if [[ ${release} != "true ${GITHUB_SHA}" ]]; then
+              echo "::error::${VERSION} is already published, or drafted from another commit"
+              exit 1
+            fi
+            exit 0
+          fi
+          prerelease=()
+          [[ ${VERSION} == *-* ]] && prerelease=(--prerelease)
+          gh release create "${VERSION}" --repo "${REPO}" --draft --target "${GITHUB_SHA}" \
+            --title "${VERSION}" --generate-notes "${prerelease[@]}"
+        env:
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: draft
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, runner: macos-26-intel }
+          - { target: aarch64-apple-darwin, runner: macos-26 }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025, exe: .exe }
+    env:
+      ASSET: docker-credential-gruntwork-${{ matrix.target }}${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          version: 2026.11.8 # mise.toml's min_version.
+          install_args: rust
+          cache: false
+      - if: runner.os == 'Linux'
+        run: | # ring compiles C, with musl-gcc for a musl target.
+          sudo apt-get install --yes --no-install-recommends musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "${GITHUB_ENV}"
+        env:
+          TARGET: ${{ matrix.target }}
+      - run: |
+          mise x -- rustup target add "${TARGET}"
+          sed "s/^version = \"0.0.0\"$/version = \"${VERSION#v}\"/" Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          mise x -- cargo update --workspace
+          mise x -- cargo build --release --locked --target "${TARGET}"
+          cp "target/${TARGET}/release/docker-credential-gruntwork${EXE}" "${ASSET}"
+          [[ $("./${ASSET}" version) == "docker-credential-gruntwork ${VERSION#v}" ]]
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.exe }}
+          VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+          if-no-files-found: error
+
+  sign:
+    name: Sign and attest
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Uploads the binaries and signatures to the draft release.
+      id-token: write # Signs with cosign and attests, keyless.
+      attestations: write # Attests the binaries.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
+        with:
+          version: 2026.11.8 # mise.toml's min_version.
+          install_args: cosign jq
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: docker-credential-gruntwork-*
+          merge-multiple: true
+      - run: |
+          sha256sum docker-credential-gruntwork-* > SHA256SUMS
+
+          base64 --decode <<<"${SIGNING_GPG_PRIVATE_KEY}" | gpg --batch --import
+          gpg --armor --export > docker-credential-gruntwork-signing-key.asc
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+            --output SHA256SUMS.gpgsig --detach-sign SHA256SUMS <<<"${SIGNING_GPG_PASSPHRASE}"
+          gpg --verify SHA256SUMS.gpgsig SHA256SUMS
+
+          mise x -- cosign sign-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json --yes
+          mise x -- jq -er .messageSignature.signature SHA256SUMS.sigstore.json > SHA256SUMS.sig
+          mise x -- jq -er .verificationMaterial.certificate.rawBytes SHA256SUMS.sigstore.json |
+            base64 --decode | openssl x509 -inform DER -outform PEM -out SHA256SUMS.pem
+
+          gh release upload "${VERSION}" docker-credential-gruntwork-* SHA256SUMS* \
+            --repo "${REPO}" --clobber
+        env:
+          VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_GPG_PRIVATE_KEY: ${{ secrets.SIGNING_GPG_PRIVATE_KEY }}
+          SIGNING_GPG_PASSPHRASE: ${{ secrets.SIGNING_GPG_PASSPHRASE }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: SHA256SUMS

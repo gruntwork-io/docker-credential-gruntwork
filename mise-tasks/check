@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Lint, check semver, then test"
+set -euo pipefail
+
+mise run lint
+mise run semver
+mise run test

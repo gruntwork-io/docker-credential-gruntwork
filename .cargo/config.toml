@@ -1,0 +1,6 @@
+[registry]
+global-min-publish-age = "7 days"
+
+# Links the C runtime in, so the binary needs no Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+#MISE description="Fuzz each target for SECONDS (default 60): mise run fuzz [SECONDS]"
+set -euo pipefail
+
+seconds=${1:-60}
+# The prebuilt cargo-fuzz defaults to its own target, which may not be the host's.
+host=$(rustc -vV | sed -n 's/^host: //p')
+for target in $(cargo fuzz list --fuzz-dir fuzz); do
+  cargo fuzz run --fuzz-dir fuzz --sanitizer none --target "${host}" "${target}" -- \
+    -max_total_time="${seconds}"
+done
