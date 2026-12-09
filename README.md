@@ -14,7 +14,7 @@ With [mise](https://mise.jdx.dev), add it to your `mise.toml`:
 docker-credential-gruntwork = "github:gruntwork-io/docker-credential-gruntwork"
 
 [tools]
-docker-credential-gruntwork = "0.1.0"
+docker-credential-gruntwork = "0.1.1"
 ```
 
 Releases include binaries for Linux (x86_64, arm64), macOS (Intel, Apple silicon) and Windows
@@ -48,7 +48,7 @@ whenever they pull from `registry.gruntwork.io`.
    docker-credential-gruntwork = "github:gruntwork-io/docker-credential-gruntwork"
 
    [tools]
-   docker-credential-gruntwork = "0.1.0"
+   docker-credential-gruntwork = "0.1.1"
 
    [env]
    TF_CLI_CONFIG_FILE = "{{config_root}}/.tofurc"
