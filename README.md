@@ -39,6 +39,34 @@ oci_credentials "registry.gruntwork.io" {
 OpenTofu and Terragrunt both read it, and run `docker-credential-gruntwork` from your `PATH`
 whenever they pull from `registry.gruntwork.io`.
 
+### In Gruntwork Pipelines
+
+1. Add the following to `mise.toml` in the root of your repository:
+
+   ```toml
+   [tool_alias]
+   docker-credential-gruntwork = "github:gruntwork-io/docker-credential-gruntwork"
+
+   [tools]
+   docker-credential-gruntwork = "0.1.0"
+
+   [env]
+   TF_CLI_CONFIG_FILE = "{{config_root}}/.tofurc"
+   ```
+
+2. Add a `.tofurc` to the root of your repository with the following content:
+
+   ```hcl
+   oci_credentials "registry.gruntwork.io" {
+     docker_credentials_helper = "gruntwork"
+   }
+   ```
+
+Pipelines on GitHub and GitLab then pulls from `registry.gruntwork.io` with no further setup.
+
+When you run Terragrunt in the repository on your machine, this `.tofurc` is used instead of your
+`~/.tofurc`. Copy any other settings you need, such as `plugin_cache_dir`, into it.
+
 ## Sign in
 
 On your machine, sign in to the Gruntwork Developer Portal with Terragrunt. As of Terragrunt 1.3,
